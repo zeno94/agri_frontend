@@ -23,15 +23,8 @@
           <span>统计区间</span>
           <small>按北京时间自然日</small>
         </div>
-        <el-date-picker
+        <DateRangeFilter
           v-model="dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          unlink-panels
-          :clearable="false"
           class="range-picker"
           @change="handleDateChange"
         />
@@ -253,6 +246,7 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
+import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import CategoryDonutChart from '@/components/CategoryDonutChart.vue'
 import SalesTrendChart from '@/components/SalesTrendChart.vue'
 import { getDashboardReport } from '@/api/dashboard'
@@ -264,6 +258,13 @@ import {
   formatYuan,
   getGreeting,
 } from '@/utils/format'
+import {
+  isCompleteDateRange,
+  isReversedDateRange,
+  shiftDate,
+  todayInBusinessZone,
+  trailingRange,
+} from '@/utils/dateRange'
 
 const QUICK_RANGES = [
   { key: '7d', label: '近7天' },
@@ -284,8 +285,8 @@ const displayName =
 
 const loading = ref(false)
 const updatedAt = ref('')
-const activeQuick = ref('90d')
-const dateRange = ref([])
+const activeQuick = ref('30d')
+const dateRange = ref(trailingRange(todayInBusinessZone()))
 const report = reactive({
   startDate: '',
   endDate: '',
@@ -348,45 +349,38 @@ function barWidth(value, max) {
   return `${Math.max(4, (Number(value) || 0) / max * 100)}%`
 }
 
-function inputDate(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+function currentMonthRange() {
+  const today = todayInBusinessZone()
+  return [`${today.slice(0, 7)}-01`, today]
 }
 
-function addDays(date, days) {
-  const next = new Date(date)
-  next.setDate(next.getDate() + days)
-  return next
+function lastMonthRange() {
+  const today = todayInBusinessZone()
+  const lastOfLastMonth = shiftDate(`${today.slice(0, 7)}-01`, -1)
+  return [`${lastOfLastMonth.slice(0, 7)}-01`, lastOfLastMonth]
 }
 
 function rangeFor(key) {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const year = today.getFullYear()
-  const month = today.getMonth()
+  const today = todayInBusinessZone()
+  const dataEnd = report.dataEndDate || today
 
   switch (key) {
     case '7d':
-      return [inputDate(addDays(today, -6)), inputDate(today)]
+      return trailingRange(dataEnd, 7)
     case '30d':
-      return [inputDate(addDays(today, -29)), inputDate(today)]
+      return trailingRange(dataEnd, 30)
     case '90d':
-      return [inputDate(addDays(today, -89)), inputDate(today)]
+      return trailingRange(dataEnd, 90)
     case 'month':
-      return [inputDate(new Date(year, month, 1)), inputDate(today)]
+      return currentMonthRange()
     case 'lastMonth':
-      return [
-        inputDate(new Date(year, month - 1, 1)),
-        inputDate(new Date(year, month, 0)),
-      ]
+      return lastMonthRange()
     case 'year':
-      return [inputDate(new Date(year, 0, 1)), inputDate(today)]
+      return [`${today.slice(0, 4)}-01-01`, today]
     case 'all':
-      return [report.dataStartDate || '2000-01-01', inputDate(today)]
+      return [report.dataStartDate || '2000-01-01', report.dataEndDate || today]
     default:
-      return [inputDate(addDays(today, -89)), inputDate(today)]
+      return trailingRange(dataEnd, 30)
   }
 }
 
@@ -408,23 +402,32 @@ function applyQuick(key) {
   loadReport()
 }
 
+async function fetchReport(params) {
+  const result = await getDashboardReport(params)
+  Object.assign(report, result)
+  setUpdatedTime()
+  return result
+}
+
 async function loadReport(showSuccess = false) {
   if (loading.value) return
 
-  const [startDate, endDate] = dateRange.value || []
-  if (!startDate || !endDate) {
+  if (!isCompleteDateRange(dateRange.value)) {
     ElMessage.warning('请选择完整的统计区间')
     return
   }
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
 
+  const [startDate, endDate] = dateRange.value
   loading.value = true
   try {
-    const result = await getDashboardReport({
+    await fetchReport({
       start_date: startDate,
       end_date: endDate,
     })
-    Object.assign(report, result)
-    setUpdatedTime()
     if (showSuccess) {
       ElMessage.success('经营报表已刷新')
     }
@@ -435,10 +438,36 @@ async function loadReport(showSuccess = false) {
   }
 }
 
-onMounted(() => {
-  dateRange.value = rangeFor(activeQuick.value)
-  loadReport()
-})
+/**
+ * 首次进入先探一次报表，拿到库内最新销售日期，再默认看“最新数据往前 30 天”。
+ * 这样最新数据停在 10-01 时，默认区间是 09-02 ~ 10-01，而不是今天往前 30 天。
+ */
+async function initializeReport() {
+  loading.value = true
+  try {
+    const seed = await getDashboardReport()
+    const end = seed.dataEndDate || todayInBusinessZone()
+    const range = trailingRange(end, 30)
+    dateRange.value = range
+    activeQuick.value = '30d'
+
+    if (seed.startDate === range[0] && seed.endDate === range[1]) {
+      Object.assign(report, seed)
+      setUpdatedTime()
+    } else {
+      await fetchReport({
+        start_date: range[0],
+        end_date: range[1],
+      })
+    }
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(initializeReport)
 </script>
 
 <style scoped>
@@ -501,7 +530,7 @@ onMounted(() => {
 }
 
 .range-picker {
-  width: 260px;
+  width: 286px;
 }
 
 .quick-ranges {

@@ -14,15 +14,7 @@
 
     <section class="surface-card filter-bar audit-filters">
       <div class="filter-left">
-        <el-date-picker
-          v-model="dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          class="audit-date"
-        />
+        <DateRangeFilter v-model="dateRange" class="audit-date" />
         <el-select
           v-model="filters.action"
           clearable
@@ -173,10 +165,19 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { RefreshLeft } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
+import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import { getAuditLogs } from '@/api/audit'
 import { isBoss } from '@/utils/permission'
+import {
+  businessDate,
+  isCompleteDateRange,
+  isReversedDateRange,
+  todayInBusinessZone,
+  trailingRange,
+} from '@/utils/dateRange'
 
 const canSeeAllUsers = isBoss()
 const pageTitle = computed(() => (canSeeAllUsers ? '操作日志' : '我的操作日志'))
@@ -214,7 +215,7 @@ const filters = reactive({
   success: '',
   username: '',
 })
-const dateRange = ref([])
+const dateRange = ref(trailingRange(todayInBusinessZone()))
 const detailVisible = ref(false)
 const detailRow = ref(null)
 
@@ -263,6 +264,20 @@ function openDetail(row) {
   detailVisible.value = true
 }
 
+/**
+ * 默认区间以库里最新一条日志为终点，向前取 30 个自然日。
+ * 这样即使最近没有新操作，打开页面也不是空区间。
+ */
+async function resolveDefaultRange() {
+  try {
+    const latest = await getAuditLogs({ page: 1, page_size: 1 })
+    const end = businessDate(latest?.items?.[0]?.created_at) || todayInBusinessZone()
+    return trailingRange(end)
+  } catch {
+    return trailingRange(todayInBusinessZone())
+  }
+}
+
 async function loadLogs() {
   loading.value = true
   try {
@@ -275,7 +290,11 @@ async function loadLogs() {
     if (canSeeAllUsers && filters.username.trim()) {
       params.username = filters.username.trim()
     }
-    if (dateRange.value?.length === 2) {
+    if (isReversedDateRange(dateRange.value)) {
+      ElMessage.warning('开始日期不能晚于结束日期')
+      return
+    }
+    if (isCompleteDateRange(dateRange.value)) {
       params.start_date = dateRange.value[0]
       params.end_date = dateRange.value[1]
     }
@@ -295,11 +314,11 @@ function handleSearch() {
   loadLogs()
 }
 
-function handleReset() {
+async function handleReset() {
   filters.action = ''
   filters.success = ''
   filters.username = ''
-  dateRange.value = []
+  dateRange.value = await resolveDefaultRange()
   page.value = 1
   loadLogs()
 }
@@ -309,7 +328,11 @@ function handleSizeChange() {
   loadLogs()
 }
 
-onMounted(loadLogs)
+onMounted(async () => {
+  loading.value = true
+  dateRange.value = await resolveDefaultRange()
+  await loadLogs()
+})
 </script>
 
 <style scoped>
@@ -318,7 +341,7 @@ onMounted(loadLogs)
 }
 
 .audit-date {
-  width: 260px;
+  width: 286px;
 }
 
 .audit-action {
@@ -331,6 +354,15 @@ onMounted(loadLogs)
 
 .audit-user {
   width: 150px;
+}
+
+@media (max-width: 720px) {
+  .audit-date,
+  .audit-action,
+  .audit-success,
+  .audit-user {
+    width: 100%;
+  }
 }
 
 .audit-user-cell {

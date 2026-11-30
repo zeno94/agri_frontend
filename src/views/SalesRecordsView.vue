@@ -14,16 +14,7 @@
 
     <section class="surface-card filter-bar records-filters">
       <div class="filter-left">
-        <el-date-picker
-          v-model="dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          unlink-panels
-          class="records-date"
-        />
+        <DateRangeFilter v-model="dateRange" class="records-date" />
         <el-select
           v-model="filters.customerId"
           clearable
@@ -295,6 +286,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import {
   InfoFilled,
   RefreshLeft,
@@ -304,9 +296,17 @@ import {
   Wallet,
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
+import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import { listSales } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
 import { formatYuan, formatNumber } from '@/utils/format'
+import {
+  businessDate,
+  isCompleteDateRange,
+  isReversedDateRange,
+  todayInBusinessZone,
+  trailingRange,
+} from '@/utils/dateRange'
 
 const router = useRouter()
 
@@ -316,7 +316,7 @@ const total = ref(0)
 const totalAmount = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const dateRange = ref([])
+const dateRange = ref(trailingRange(todayInBusinessZone()))
 const customers = ref([])
 const filters = reactive({
   customerId: '',
@@ -378,6 +378,20 @@ async function loadCustomers() {
   }
 }
 
+/**
+ * 默认区间以最近一张销售单的日期为终点，向前取 30 个自然日。
+ * 避免最新数据停在月初时，默认区间落在“今天往前 30 天”而查不到数据。
+ */
+async function resolveDefaultRange() {
+  try {
+    const latest = await listSales({ page: 1, size: 1 })
+    const end = businessDate(latest?.items?.[0]?.created_at) || todayInBusinessZone()
+    return trailingRange(end)
+  } catch {
+    return trailingRange(todayInBusinessZone())
+  }
+}
+
 async function loadSales() {
   loading.value = true
   try {
@@ -391,7 +405,11 @@ async function loadSales() {
     if (filters.keyword.trim()) {
       params.keyword = filters.keyword.trim()
     }
-    if (dateRange.value?.length === 2) {
+    if (isReversedDateRange(dateRange.value)) {
+      ElMessage.warning('开始日期不能晚于结束日期')
+      return
+    }
+    if (isCompleteDateRange(dateRange.value)) {
       params.start_date = dateRange.value[0]
       params.end_date = dateRange.value[1]
     }
@@ -412,10 +430,10 @@ function handleSearch() {
   loadSales()
 }
 
-function handleReset() {
-  dateRange.value = []
+async function handleReset() {
   filters.customerId = ''
   filters.keyword = ''
+  dateRange.value = await resolveDefaultRange()
   page.value = 1
   loadSales()
 }
@@ -438,11 +456,13 @@ function syncViewport() {
   isMobile.value = window.innerWidth < 720
 }
 
-onMounted(() => {
+onMounted(async () => {
   syncViewport()
   window.addEventListener('resize', syncViewport)
   loadCustomers()
-  loadSales()
+  loading.value = true
+  dateRange.value = await resolveDefaultRange()
+  await loadSales()
 })
 
 onBeforeUnmount(() => {
@@ -473,7 +493,7 @@ onBeforeUnmount(() => {
 }
 
 .records-date {
-  width: 250px;
+  width: 286px;
 }
 
 .records-customer {

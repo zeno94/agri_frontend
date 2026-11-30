@@ -20,4 +20,15 @@ export default defineConfig({
       },
     },
   },
+  // 本地生产预览同样走同源 /api，构建产物与线上 Nginx 行为一致
+  preview: {
+    host: '0.0.0.0',
+    port: 4173,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
+  },
 })
