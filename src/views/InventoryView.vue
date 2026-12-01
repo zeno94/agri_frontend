@@ -38,6 +38,8 @@
               </el-select>
               <el-button type="primary" :loading="movementLoading" @click="handleMovementSearch">查询</el-button>
               <el-button :icon="RefreshLeft" @click="handleMovementReset">重置</el-button>
+              <el-button :icon="Download" @click="handleMovementExport">导出 CSV</el-button>
+              <el-button :icon="Printer" @click="printMovements">打印</el-button>
             </div>
           </div>
 
@@ -133,6 +135,13 @@
             <el-table-column label="原因" min-width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ row.reason }}</template>
             </el-table-column>
+            <el-table-column label="状态" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'posted' ? 'success' : row.status === 'pending' ? 'warning' : 'info'" size="small" effect="light">
+                  {{ adjustmentStatusLabel(row.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="金额" width="130" align="right">
               <template #default="{ row }">
                 <span :class="row.total_amount < 0 ? 'amount-out' : 'amount-in'">
@@ -143,9 +152,21 @@
             <el-table-column label="操作人" width="100">
               <template #default="{ row }">{{ row.operator_name || '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="80">
+            <el-table-column label="操作" width="180" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openAdjustment(row)">详情</el-button>
+                <el-button
+                  v-if="canManage && row.status === 'pending'"
+                  link
+                  type="success"
+                  @click="handleApprove(row)"
+                >通过</el-button>
+                <el-button
+                  v-if="canManage && row.status !== 'voided'"
+                  link
+                  type="danger"
+                  @click="handleVoid(row)"
+                >作废</el-button>
               </template>
             </el-table-column>
             <template #empty>
@@ -181,6 +202,8 @@
               </el-select>
               <el-button type="primary" :loading="returnLoading" @click="handleReturnSearch">查询</el-button>
               <el-button :icon="RefreshLeft" @click="handleReturnReset">重置</el-button>
+              <el-button :icon="Download" @click="handleReturnExport">导出 CSV</el-button>
+              <el-button :icon="Printer" @click="printReturns">打印</el-button>
             </div>
             <el-tag type="info" effect="plain">共 {{ formatNumber(returnTotal) }} 张</el-tag>
           </div>
@@ -205,6 +228,13 @@
             </el-table-column>
             <el-table-column label="明细" width="74" align="right">
               <template #default="{ row }">{{ formatNumber(row.item_count) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'posted' ? 'success' : row.status === 'pending' ? 'warning' : 'info'" size="small" effect="light">
+                  {{ adjustmentStatusLabel(row.status) }}
+                </el-tag>
+              </template>
             </el-table-column>
             <el-table-column label="金额" width="130" align="right">
               <template #default="{ row }">¥{{ formatMoney(row.total_amount) }}</template>
@@ -241,7 +271,7 @@
       <div v-if="selectedAdjustment" class="adjustment-detail">
         <div class="detail-head">
           <div>
-            <span class="detail-kicker">{{ adjustmentTypeLabel(selectedAdjustment.type) }}</span>
+            <span class="detail-kicker">{{ adjustmentTypeLabel(selectedAdjustment.type) }} · {{ adjustmentStatusLabel(selectedAdjustment.status) }}</span>
             <h3>{{ selectedAdjustment.adjustment_no }}</h3>
             <p>{{ selectedAdjustment.biz_date }} · {{ selectedAdjustment.reason }}</p>
           </div>
@@ -315,7 +345,7 @@
 
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitAdjustment">保存并过账</el-button>
+        <el-button type="primary" :loading="creating" @click="submitAdjustment">提交审批</el-button>
       </template>
     </el-dialog>
   </div>
@@ -323,17 +353,21 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Printer, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import {
+  approveInventoryAdjustment,
   createInventoryAdjustment,
   listInventoryAdjustments,
   listInventoryMovements,
   listInventoryReturns,
+  voidInventoryAdjustment,
 } from '@/api/inventory'
 import { getPartOptions } from '@/api/parts'
+import { downloadCsv } from '@/api/exports'
+import { printTable } from '@/utils/print'
 import { isBoss } from '@/utils/permission'
 import { formatMoney, formatNumber } from '@/utils/format'
 import {
@@ -392,6 +426,7 @@ const returnFilters = reactive({ kind: '' })
 
 const createVisible = ref(false)
 const creating = ref(false)
+const adjustmentActionId = ref(null)
 let lineSeed = 1
 const createForm = reactive({
   type: 'count_gain',
@@ -406,6 +441,10 @@ function sourceLabel(value) {
 
 function adjustmentTypeLabel(value) {
   return adjustmentTypes.find((item) => item.value === value)?.label || value || '—'
+}
+
+function adjustmentStatusLabel(value) {
+  return value === 'pending' ? '待审批' : value === 'posted' ? '已过账' : value === 'voided' ? '已作废' : value || '—'
 }
 
 function dateTimeText(value) {
@@ -551,7 +590,7 @@ async function submitAdjustment() {
       reason: createForm.reason.trim(),
       items,
     })
-    ElMessage.success('库存调整单已过账')
+    ElMessage.success('库存调整单已提交审批')
     createVisible.value = false
     adjustmentPage.value = 1
     await Promise.all([loadAdjustments(), loadMovements(), loadParts()])
@@ -601,6 +640,154 @@ async function handleReturnReset() {
 function handleReturnSizeChange() {
   returnPage.value = 1
   loadReturns()
+}
+
+async function handleApprove(row) {
+  if (!row || adjustmentActionId.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认通过调整单 ${row.adjustment_no}？通过后会立即更新库存并写流水。`,
+      '审批调整单',
+      { type: 'warning', confirmButtonText: '通过并过账', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  adjustmentActionId.value = row.id
+  try {
+    await approveInventoryAdjustment(row.id)
+    ElMessage.success('调整单已通过并过账')
+    await Promise.all([loadAdjustments(), loadMovements(), loadParts()])
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    adjustmentActionId.value = null
+  }
+}
+
+async function handleVoid(row) {
+  if (!row || adjustmentActionId.value) return
+  try {
+    await ElMessageBox.confirm(
+      row.status === 'posted'
+        ? `确认作废调整单 ${row.adjustment_no}？库存会反向冲回，并保留作废记录。`
+        : `确认作废待审批调整单 ${row.adjustment_no}？`,
+      '作废调整单',
+      { type: 'warning', confirmButtonText: '确认作废', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  adjustmentActionId.value = row.id
+  try {
+    await voidInventoryAdjustment(row.id)
+    ElMessage.success('调整单已作废')
+    await Promise.all([loadAdjustments(), loadMovements(), loadParts()])
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    adjustmentActionId.value = null
+  }
+}
+
+function movementParams() {
+  const params = {}
+  if (isCompleteDateRange(dateRange.value)) {
+    params.start_date = dateRange.value[0]
+    params.end_date = dateRange.value[1]
+  }
+  if (filters.sourceType) params.source_type = filters.sourceType
+  if (filters.partId) params.part_id = filters.partId
+  return params
+}
+
+async function handleMovementExport() {
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  try {
+    await downloadCsv('/exports/inventory-movements', movementParams(), '库存流水.csv')
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  }
+}
+
+function printMovements() {
+  const opened = printTable({
+    title: '库存流水',
+    subtitle: '农机配件进销存 ERP · 库存变动明细',
+    meta: [
+      { label: '日期', value: dateRange.value.join(' 至 ') },
+      { label: '来源', value: filters.sourceType ? sourceLabel(filters.sourceType) : '全部' },
+      { label: '本页条数', value: String(movements.value.length) },
+      { label: '筛选总数', value: String(movementTotal.value) },
+    ],
+    columns: ['时间', '配件', '变动', '库存前/后', '单位成本', '金额', '来源', '来源单号', '操作人'],
+    rows: movements.value.map((row) => [
+      dateTimeText(row.occurred_at),
+      row.part_name || `配件 #${row.part_id}`,
+      `${row.change_qty > 0 ? '+' : ''}${row.change_qty}`,
+      `${row.before_stock} → ${row.after_stock}`,
+      `¥${formatMoney(row.unit_cost)}`,
+      `¥${formatMoney(row.amount)}`,
+      sourceLabel(row.source_type),
+      row.source_no || '—',
+      row.operator_name || '—',
+    ]),
+    footer: `共 ${movementTotal.value} 条`,
+  })
+  if (!opened) ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
+}
+
+function returnParams() {
+  const params = {}
+  if (isCompleteDateRange(dateRange.value)) {
+    params.start_date = dateRange.value[0]
+    params.end_date = dateRange.value[1]
+  }
+  if (returnFilters.kind) params.kind = returnFilters.kind
+  return params
+}
+
+async function handleReturnExport() {
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  try {
+    await downloadCsv('/exports/returns', returnParams(), '退货记录.csv')
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  }
+}
+
+function printReturns() {
+  const opened = printTable({
+    title: '退货记录',
+    subtitle: '农机配件进销存 ERP · 销售/采购退货',
+    meta: [
+      { label: '日期', value: dateRange.value.join(' 至 ') },
+      { label: '类型', value: returnFilters.kind === 'sale' ? '销售退货' : returnFilters.kind === 'purchase' ? '采购退货' : '全部' },
+      { label: '本页条数', value: String(returnRows.value.length) },
+      { label: '筛选总数', value: String(returnTotal.value) },
+    ],
+    columns: ['退货单号', '类型', '原单号', '往来单位', '日期', '金额', '明细数', '操作人'],
+    rows: returnRows.value.map((row) => [
+      row.return_no,
+      row.kind === 'sale' ? '销售退货' : '采购退货',
+      row.order_no || '—',
+      row.partner_name || '—',
+      row.biz_date,
+      `¥${formatMoney(row.total_amount)}`,
+      row.item_count,
+      row.operator_name || '—',
+    ]),
+    footer: `共 ${returnTotal.value} 张`,
+  })
+  if (!opened) ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
 }
 
 async function refreshAll() {

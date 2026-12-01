@@ -99,6 +99,11 @@
               </span>
             </div>
 
+            <el-button class="profile-button" plain @click="router.push('/profile')">
+              <el-icon><User /></el-icon>
+              <span class="logout-text">个人设置</span>
+            </el-button>
+
             <el-button class="logout-button" plain @click="handleLogout">
               <el-icon><SwitchButton /></el-icon>
               <span class="logout-text">退出登录</span>
@@ -133,6 +138,7 @@ import {
   Expand,
   Fold,
   SwitchButton,
+  User,
 } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { getMe } from '@/api/profile'
@@ -598,6 +604,16 @@ onBeforeUnmount(() => {
   font-size: 10px;
 }
 
+.profile-button {
+  border-color: #e2e8dc;
+  color: var(--erp-ink-soft);
+}
+
+.profile-button:hover {
+  color: var(--erp-green);
+  border-color: #c7d6c1;
+}
+
 .logout-button {
   height: 36px;
   min-height: 36px;
@@ -723,7 +739,17 @@ onBeforeUnmount(() => {
     flex-basis: 32px;
   }
 
-  .logout-button {
+  .profile-button {
+  border-color: #e2e8dc;
+  color: var(--erp-ink-soft);
+}
+
+.profile-button:hover {
+  color: var(--erp-green);
+  border-color: #c7d6c1;
+}
+
+.logout-button {
     width: 34px;
     height: 34px;
     min-height: 34px;

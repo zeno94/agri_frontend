@@ -6,6 +6,7 @@
       description="按业务日期、供应商和采购单号查询历史入库单，核对每笔到货的配件、数量与金额。"
     >
       <template #actions>
+        <el-button :icon="Download" @click="handleExport">导出 CSV</el-button>
         <el-tag type="info" effect="plain" round>共 {{ formatNumber(total) }} 单</el-tag>
         <el-button type="primary" :icon="Plus" @click="router.push('/purchase')">
           去入库
@@ -155,6 +156,7 @@
         </div>
       </template>
       <template #footer>
+        <el-button :icon="Printer" @click="printOrder">打印</el-button>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
           v-if="canVoid && selected?.status === 'completed'"
@@ -214,13 +216,15 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, RefreshLeft, Search, Tickets } from '@element-plus/icons-vue'
+import { Download, Plus, Printer, RefreshLeft, Search, Tickets } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import { createPurchaseReturn, listPurchases, voidPurchaseOrder } from '@/api/purchases'
 import { getSuppliers } from '@/api/suppliers'
 import { formatMoney, formatNumber } from '@/utils/format'
 import { isBoss } from '@/utils/permission'
+import { downloadCsv } from '@/api/exports'
+import { printTable } from '@/utils/print'
 import {
   businessDate,
   isCompleteDateRange,
@@ -364,6 +368,49 @@ async function submitReturn() {
   } finally {
     returning.value = false
   }
+}
+
+async function handleExport() {
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  const params = {}
+  if (isCompleteDateRange(dateRange.value)) {
+    params.start_date = dateRange.value[0]
+    params.end_date = dateRange.value[1]
+  }
+  if (filters.supplierId) params.supplier_id = filters.supplierId
+  if (filters.keyword.trim()) params.keyword = filters.keyword.trim()
+  try {
+    await downloadCsv('/exports/purchases', params, '采购记录.csv')
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  }
+}
+
+function printOrder() {
+  if (!selected.value) return
+  const order = selected.value
+  const opened = printTable({
+    title: `采购单 ${order.order_no}`,
+    subtitle: '农机配件进销存 ERP · 采购入库单',
+    meta: [
+      { label: '供应商', value: order.supplier_name || '—' },
+      { label: '业务日期', value: order.biz_date || dateText(order.created_at) },
+      { label: '操作人', value: order.operator_name || '—' },
+      { label: '状态', value: statusText(order.status) },
+    ],
+    columns: ['配件', '数量', '采购单价', '小计'],
+    rows: (order.items || []).map((item) => [
+      item.part_name || `配件 #${item.part_id}`,
+      formatNumber(item.quantity),
+      `¥${formatMoney(item.price)}`,
+      `¥${formatMoney(item.amount)}`,
+    ]),
+    footer: `合计：¥${formatMoney(order.total_amount)}`,
+  })
+  if (!opened) ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
 }
 
 async function handleVoid() {

@@ -257,6 +257,7 @@ import {
 import PageHeader from '@/components/PageHeader.vue'
 import { getPartOptions } from '@/api/parts'
 import { getSuppliers } from '@/api/suppliers'
+import { isBoss } from '@/utils/permission'
 import { createPurchaseInbound } from '@/api/purchases'
 import { formatMoney, formatNumber } from '@/utils/format'
 import { todayInBusinessZone } from '@/utils/dateRange'
@@ -264,6 +265,7 @@ import { newIdempotencyKey } from '@/utils/idempotency'
 
 const route = useRoute()
 const router = useRouter()
+const canOverridePurchasePrice = isBoss()
 const parts = ref([])
 const suppliers = ref([])
 const optionsLoading = ref(false)
@@ -444,7 +446,7 @@ async function handleSubmit() {
     items: form.items.map((line) => ({
       part_id: line.part_id,
       quantity: Number(line.quantity),
-      unit_price: Number(line.unit_price),
+      ...(canOverridePurchasePrice ? { unit_price: Number(line.unit_price) } : {}),
     })),
   }
 

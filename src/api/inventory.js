@@ -19,3 +19,11 @@ export function createInventoryAdjustment(payload) {
 export function listInventoryReturns(params = {}) {
   return request.get('/inventory/returns', { params })
 }
+
+export function approveInventoryAdjustment(id) {
+  return request.post(`/inventory/adjustments/${id}/approve`)
+}
+
+export function voidInventoryAdjustment(id) {
+  return request.post(`/inventory/adjustments/${id}/void`)
+}

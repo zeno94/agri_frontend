@@ -99,6 +99,12 @@ const routes = [
         meta: { title: '模块配置', module: 'modules', requiresBoss: true },
       },
       {
+        path: 'profile',
+        name: 'Profile',
+        component: () => import('@/views/ProfileView.vue'),
+        meta: { title: '个人设置' },
+      },
+      {
         path: 'no-access',
         name: 'NoAccess',
         component: () => import('@/views/NoAccessView.vue'),

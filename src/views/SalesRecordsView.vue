@@ -6,6 +6,7 @@
       description="按日期、客户和销售单号查询历史出库单，查看每笔成交的配件明细与实际金额。"
     >
       <template #actions>
+        <el-button :icon="Download" @click="handleExport">导出 CSV</el-button>
         <el-tag type="info" effect="plain" round>
           共 {{ formatNumber(total) }} 单
         </el-tag>
@@ -277,6 +278,7 @@
       </template>
 
       <template #footer>
+        <el-button :icon="Printer" @click="printOrder">打印</el-button>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
           v-if="canVoid && selectedOrder?.status === 'completed'"
@@ -337,7 +339,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Download,
   InfoFilled,
+  Printer,
   RefreshLeft,
   Search,
   Tickets,
@@ -350,6 +354,8 @@ import { createSaleReturn, listSales, voidSaleOrder } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
 import { formatYuan, formatNumber } from '@/utils/format'
 import { isBoss } from '@/utils/permission'
+import { downloadCsv } from '@/api/exports'
+import { printTable } from '@/utils/print'
 import {
   businessDate,
   isCompleteDateRange,
@@ -555,6 +561,49 @@ async function submitReturn() {
   } finally {
     returning.value = false
   }
+}
+
+async function handleExport() {
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  const params = {}
+  if (isCompleteDateRange(dateRange.value)) {
+    params.start_date = dateRange.value[0]
+    params.end_date = dateRange.value[1]
+  }
+  if (filters.customerId) params.customer_id = filters.customerId
+  if (filters.keyword.trim()) params.keyword = filters.keyword.trim()
+  try {
+    await downloadCsv('/exports/sales', params, '销售记录.csv')
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  }
+}
+
+function printOrder() {
+  if (!selectedOrder.value) return
+  const order = selectedOrder.value
+  const opened = printTable({
+    title: `销售单 ${order.order_no}`,
+    subtitle: '农机配件进销存 ERP · 销售出库单',
+    meta: [
+      { label: '客户', value: order.customer_display_name || order.customer_name || `客户 #${order.customer_id}` },
+      { label: '业务日期', value: order.biz_date || formatDateTime(order.created_at) },
+      { label: '操作人', value: order.operator_name || '—' },
+      { label: '状态', value: statusText(order.status) },
+    ],
+    columns: ['配件', '数量', '成交单价', '小计'],
+    rows: (order.items || []).map((item) => [
+      item.part_name || `配件 #${item.part_id}`,
+      formatNumber(item.quantity),
+      `¥${formatYuan(item.price)}`,
+      `¥${formatYuan(item.amount)}`,
+    ]),
+    footer: `合计：¥${formatYuan(order.total_amount)}`,
+  })
+  if (!opened) ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
 }
 
 async function handleVoid() {
