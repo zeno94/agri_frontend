@@ -1,0 +1,17 @@
+import request from '@/utils/request'
+
+export function listInventoryMovements(params = {}) {
+  return request.get('/inventory/movements', { params })
+}
+
+export function listInventoryAdjustments(params = {}) {
+  return request.get('/inventory/adjustments', { params })
+}
+
+export function getInventoryAdjustment(id) {
+  return request.get(`/inventory/adjustments/${id}`)
+}
+
+export function createInventoryAdjustment(payload) {
+  return request.post('/inventory/adjustments', payload)
+}

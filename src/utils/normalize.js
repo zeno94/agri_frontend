@@ -80,6 +80,11 @@ export function normalizePart(raw = {}) {
         raw.retail_price ??
         raw.unit_price,
     ),
+    purchase_price: toNumber(
+      raw.purchase_price ?? raw.purchasePrice ?? raw.cost_price ?? raw.costPrice,
+    ),
+    avg_cost: toNumber(raw.avg_cost ?? raw.avgCost),
+    is_active: raw.is_active ?? raw.isActive ?? true,
   }
 }
 

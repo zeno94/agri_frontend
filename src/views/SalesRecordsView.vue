@@ -385,7 +385,9 @@ async function loadCustomers() {
 async function resolveDefaultRange() {
   try {
     const latest = await listSales({ page: 1, size: 1 })
-    const end = businessDate(latest?.items?.[0]?.created_at) || todayInBusinessZone()
+    const end = latest?.items?.[0]?.biz_date
+      || businessDate(latest?.items?.[0]?.created_at)
+      || todayInBusinessZone()
     return trailingRange(end)
   } catch {
     return trailingRange(todayInBusinessZone())

@@ -110,11 +110,25 @@
           </template>
         </el-table-column>
 
+        <el-table-column label="采购价" width="124" align="right">
+          <template #default="{ row }">
+            <span class="price-text money">
+              <small>¥</small>{{ formatMoney(row.purchase_price) }}
+            </span>
+          </template>
+        </el-table-column>
+
         <el-table-column label="售价" width="132" align="right">
           <template #default="{ row }">
             <span class="price-text money">
               <small>¥</small>{{ formatMoney(row.price) }}
             </span>
+          </template>
+        </el-table-column>
+
+        <el-table-column v-if="canManage" label="操作" width="84" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openEditDialog(row)">编辑</el-button>
           </template>
         </el-table-column>
 
@@ -182,8 +196,8 @@
         <div class="dialog-heading">
           <span class="dialog-icon"><el-icon><Box /></el-icon></span>
           <div>
-            <h3>新增配件</h3>
-            <p>完善配件基础资料，便于后续采购与销售。</p>
+            <h3>{{ editingId ? '编辑配件' : '新增配件' }}</h3>
+            <p>{{ editingId ? '库存只能通过采购、销售或库存调整单变化。' : '完善配件基础资料，库存从 0 开始。' }}</p>
           </div>
         </div>
       </template>
@@ -230,6 +244,16 @@
             </el-select>
           </el-form-item>
 
+          <el-form-item label="采购价（元）" prop="purchase_price">
+            <el-input-number
+              v-model="form.purchase_price"
+              :min="0.01"
+              :precision="2"
+              :step="10"
+              controls-position="right"
+            />
+          </el-form-item>
+
           <el-form-item label="售价（元）" prop="price">
             <el-input-number
               v-model="form.price"
@@ -240,14 +264,11 @@
             />
           </el-form-item>
 
-          <el-form-item label="当前库存" prop="stock">
-            <el-input-number
-              v-model="form.stock"
-              :min="0"
-              :precision="0"
-              :step="1"
-              controls-position="right"
-            />
+          <el-form-item label="当前库存">
+            <div class="readonly-stock">
+              <strong>{{ formatNumber(form.stock) }}</strong>
+              <span>库存只能通过采购、销售或库存调整单变化</span>
+            </div>
           </el-form-item>
 
           <el-form-item label="安全库存" prop="safe_stock">
@@ -270,8 +291,8 @@
       <template #footer>
         <div class="dialog-footer">
           <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="submitting" @click="handleCreate">
-            {{ submitting ? '正在保存…' : '保存配件' }}
+          <el-button type="primary" :loading="submitting" @click="handleSave">
+            {{ submitting ? '正在保存…' : editingId ? '保存修改' : '保存配件' }}
           </el-button>
         </div>
       </template>
@@ -290,7 +311,7 @@ import {
   WarningFilled,
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { createPart, getParts } from '@/api/parts'
+import { createPart, getParts, updatePart } from '@/api/parts'
 import { canManageMasterData } from '@/utils/permission'
 import { isLowStock } from '@/utils/normalize'
 import { formatMoney, formatNumber } from '@/utils/format'
@@ -326,6 +347,7 @@ function createEmptyForm() {
     category: '',
     stock: 0,
     safe_stock: 0,
+    purchase_price: null,
     price: null,
   }
 }
@@ -340,6 +362,7 @@ const filters = reactive({ name: '' })
 
 const dialogVisible = ref(false)
 const submitting = ref(false)
+const editingId = ref(null)
 const formRef = ref(null)
 const form = reactive(createEmptyForm())
 
@@ -348,8 +371,17 @@ const rules = {
   model: [{ required: true, message: '请输入配件型号', trigger: 'blur' }],
   brand: [{ required: true, message: '请输入品牌', trigger: 'blur' }],
   category: [{ required: true, message: '请选择配件分类', trigger: 'change' }],
-  stock: [{ required: true, message: '请输入当前库存', trigger: 'change' }],
   safe_stock: [{ required: true, message: '请输入安全库存', trigger: 'change' }],
+  purchase_price: [
+    { required: true, message: '请输入采购价', trigger: 'change' },
+    {
+      validator(_rule, value, callback) {
+        if (Number(value) > 0) callback()
+        else callback(new Error('采购价必须大于 0'))
+      },
+      trigger: 'change',
+    },
+  ],
   price: [
     { required: true, message: '请输入配件售价', trigger: 'change' },
     {
@@ -404,17 +436,35 @@ function handleSizeChange() {
 }
 
 function openCreateDialog() {
+  editingId.value = null
   Object.assign(form, createEmptyForm())
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
 }
 
+function openEditDialog(row) {
+  editingId.value = row.id
+  Object.assign(form, {
+    name: row.name || '',
+    model: row.model || '',
+    brand: row.brand || '',
+    category: row.category || '',
+    stock: Number(row.stock) || 0,
+    safe_stock: Number(row.safe_stock) || 0,
+    purchase_price: Number(row.purchase_price) || 0,
+    price: Number(row.price) || 0,
+  })
+  dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
+}
+
 function resetForm() {
+  editingId.value = null
   Object.assign(form, createEmptyForm())
   formRef.value?.resetFields()
 }
 
-async function handleCreate() {
+async function handleSave() {
   if (!formRef.value || submitting.value) return
 
   try {
@@ -425,16 +475,22 @@ async function handleCreate() {
 
   submitting.value = true
   try {
-    await createPart({
+    const payload = {
       name: form.name.trim(),
       model: form.model.trim(),
       brand: form.brand.trim(),
       category: form.category,
-      stock: Number(form.stock),
       safe_stock: Number(form.safe_stock),
+      purchase_price: Number(form.purchase_price),
       price: Number(form.price),
-    })
-    ElMessage.success('新配件已保存')
+    }
+    if (editingId.value) {
+      await updatePart(editingId.value, payload)
+      ElMessage.success('配件资料已更新')
+    } else {
+      await createPart(payload)
+      ElMessage.success('新配件已保存，库存从 0 开始')
+    }
     dialogVisible.value = false
     currentPage.value = 1
     await loadParts()
@@ -574,6 +630,26 @@ onMounted(loadParts)
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   font-size: 11.5px;
   letter-spacing: -0.02em;
+}
+
+.readonly-stock {
+  display: flex;
+  min-height: 32px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  color: var(--erp-muted);
+  font-size: 10.5px;
+}
+
+.readonly-stock strong {
+  color: var(--erp-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.readonly-stock span {
+  line-height: 1.4;
 }
 
 .safe-stock {

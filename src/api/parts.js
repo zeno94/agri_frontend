@@ -22,6 +22,10 @@ export function createPart(payload) {
   return request.post('/parts', payload)
 }
 
+export function updatePart(partId, payload) {
+  return request.put(`/parts/${partId}`, payload)
+}
+
 export async function getWarningParts() {
   const response = await request.get('/parts/warning')
   return normalizeCollection(response).items.map(normalizePart)

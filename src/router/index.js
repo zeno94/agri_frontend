@@ -39,6 +39,12 @@ const routes = [
         meta: { title: '采购入库', module: 'purchase' },
       },
       {
+        path: 'purchases',
+        name: 'PurchaseRecords',
+        component: () => import('@/views/PurchaseRecordsView.vue'),
+        meta: { title: '采购记录', module: 'purchase' },
+      },
+      {
         path: 'sale',
         name: 'Sale',
         component: () => import('@/views/SaleView.vue'),
@@ -67,6 +73,12 @@ const routes = [
         name: 'Warning',
         component: () => import('@/views/WarningView.vue'),
         meta: { title: '库存预警', module: 'warning' },
+      },
+      {
+        path: 'inventory',
+        name: 'Inventory',
+        component: () => import('@/views/InventoryView.vue'),
+        meta: { title: '库存管理', module: 'warning' },
       },
       {
         path: 'audit',

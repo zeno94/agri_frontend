@@ -39,7 +39,15 @@
                 </el-option>
               </el-select>
             </el-form-item>
-            <el-form-item label="备注（选填）" prop="remark">
+            <el-form-item label="业务日期" prop="biz_date">
+              <el-date-picker
+                v-model="form.biz_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :clearable="false"
+              />
+            </el-form-item>
+            <el-form-item label="备注（选填）" prop="remark" class="span-2">
               <el-input v-model="form.remark" placeholder="例如：田间急送 / 门市销售；不填也可以" maxlength="255" clearable />
             </el-form-item>
           </div>
@@ -172,6 +180,7 @@ import { getErrorMessage } from '@/utils/request'
 import { newIdempotencyKey } from '@/utils/idempotency'
 import { isBoss } from '@/utils/permission'
 import { formatYuan, formatNumber } from '@/utils/format'
+import { todayInBusinessZone } from '@/utils/dateRange'
 
 const formRef = ref(null)
 const parts = ref([])
@@ -185,6 +194,7 @@ let itemSeq = 0
 const canOverridePrice = isBoss()
 const form = reactive({
   customer_id: null,
+  biz_date: todayInBusinessZone(),
   remark: '',
   items: [createItem()],
 })
@@ -297,6 +307,7 @@ async function refreshParts() {
 function handleReset() {
   if (submitting.value) return
   form.customer_id = null
+  form.biz_date = todayInBusinessZone()
   form.remark = ''
   form.items = [createItem()]
   formRef.value?.clearValidate()
@@ -368,6 +379,7 @@ async function handleSubmit() {
 
   const payload = {
     customer_id: form.customer_id,
+    biz_date: form.biz_date,
     items: items.map((item) => {
       const row = { part_id: item.part_id, quantity: Number(item.quantity) }
       if (canOverridePrice && Number(item.unit_price) > 0) row.price = Number(item.unit_price)
@@ -471,6 +483,10 @@ onMounted(loadOptions)
   display: grid;
   gap: 0 17px;
   grid-template-columns: 1fr 1fr;
+}
+
+.form-grid .span-2 {
+  grid-column: span 2;
 }
 
 .form-grid :deep(.el-form-item) {
