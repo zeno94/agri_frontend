@@ -285,6 +285,8 @@ const sourceOptions = [
   { value: 'sale', label: '销售出库' },
   { value: 'opening', label: '期初库存' },
   { value: 'adjustment', label: '库存调整' },
+  { value: 'sale_return', label: '销售退货' },
+  { value: 'purchase_return', label: '采购退货' },
   { value: 'legacy', label: '历史流水' },
 ]
 

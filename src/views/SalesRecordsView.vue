@@ -280,12 +280,53 @@
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
           v-if="canVoid && selectedOrder?.status === 'completed'"
+          type="primary"
+          plain
+          @click="openReturn"
+        >
+          销售退货
+        </el-button>
+        <el-button
+          v-if="canVoid && selectedOrder?.status === 'completed'"
           type="danger"
           :loading="voiding"
           @click="handleVoid"
         >
           整单作废
         </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="returnVisible" width="720px" title="销售退货" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <div class="return-form-grid">
+          <el-form-item label="退货日期">
+            <el-date-picker v-model="returnForm.biz_date" type="date" value-format="YYYY-MM-DD" :clearable="false" />
+          </el-form-item>
+          <el-form-item label="退货原因">
+            <el-input v-model="returnForm.reason" maxlength="255" placeholder="例如：客户型号不匹配 / 质量问题" />
+          </el-form-item>
+        </div>
+        <el-table :data="returnForm.items" size="small">
+          <el-table-column label="配件" min-width="200">
+            <template #default="{ row }">{{ row.part_name }}</template>
+          </el-table-column>
+          <el-table-column label="原销售数量" width="110" align="right">
+            <template #default="{ row }">{{ formatNumber(row.max) }}</template>
+          </el-table-column>
+          <el-table-column label="本次退货" width="140" align="right">
+            <template #default="{ row }">
+              <el-input-number v-model="row.quantity" :min="0" :max="row.max" :precision="0" controls-position="right" size="small" />
+            </template>
+          </el-table-column>
+          <el-table-column label="成交单价" width="110" align="right">
+            <template #default="{ row }">¥{{ formatYuan(row.price) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-form>
+      <template #footer>
+        <el-button @click="returnVisible = false">取消</el-button>
+        <el-button type="primary" :loading="returning" @click="submitReturn">确认退货</el-button>
       </template>
     </el-dialog>
   </div>
@@ -305,7 +346,7 @@ import {
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
-import { listSales, voidSaleOrder } from '@/api/sales'
+import { createSaleReturn, listSales, voidSaleOrder } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
 import { formatYuan, formatNumber } from '@/utils/format'
 import { isBoss } from '@/utils/permission'
@@ -336,6 +377,9 @@ const detailVisible = ref(false)
 const selectedOrder = ref(null)
 const voiding = ref(false)
 const canVoid = isBoss()
+const returnVisible = ref(false)
+const returning = ref(false)
+const returnForm = reactive({ biz_date: todayInBusinessZone(), reason: '', items: [] })
 
 const averageAmount = computed(() =>
   total.value > 0 ? totalAmount.value / total.value : 0,
@@ -465,6 +509,52 @@ function handleSizeChange() {
 function openDetail(row) {
   selectedOrder.value = row
   detailVisible.value = true
+}
+
+function openReturn() {
+  if (!selectedOrder.value) return
+  returnForm.biz_date = selectedOrder.value.biz_date || todayInBusinessZone()
+  returnForm.reason = ''
+  returnForm.items = (selectedOrder.value.items || []).map((item) => ({
+    sale_item_id: item.id,
+    part_name: item.part_name || `配件 #${item.part_id}`,
+    max: Number(item.quantity) || 0,
+    quantity: 0,
+    price: Number(item.price) || 0,
+  }))
+  returnVisible.value = true
+}
+
+async function submitReturn() {
+  if (!selectedOrder.value || returning.value) return
+  const items = returnForm.items
+    .filter((item) => item.sale_item_id && Number(item.quantity) > 0)
+    .map((item) => ({ sale_item_id: item.sale_item_id, quantity: Number(item.quantity) }))
+  if (!items.length) {
+    ElMessage.warning('请填写至少一条退货数量')
+    return
+  }
+  if (!returnForm.reason.trim()) {
+    ElMessage.warning('请填写退货原因')
+    return
+  }
+
+  returning.value = true
+  try {
+    await createSaleReturn(selectedOrder.value.id, {
+      biz_date: returnForm.biz_date,
+      reason: returnForm.reason.trim(),
+      items,
+    })
+    ElMessage.success('销售退货已过账，库存已回补')
+    returnVisible.value = false
+    detailVisible.value = false
+    await loadSales()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    returning.value = false
+  }
 }
 
 async function handleVoid() {

@@ -14,3 +14,7 @@ export function createPurchaseInbound(payload, idempotencyKey) {
 export function voidPurchaseOrder(orderId) {
   return request.post(`/purchases/${orderId}/void`)
 }
+
+export function createPurchaseReturn(orderId, payload) {
+  return request.post(`/purchases/${orderId}/returns`, payload)
+}

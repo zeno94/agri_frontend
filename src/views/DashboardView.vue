@@ -227,6 +227,7 @@
         销售额为实际成交金额合计；销售成本按销售发生时的移动平均成本快照计算，
         未扣除房租、人工、运输和税费。当前库存 {{ formatNumber(report.inventoryQuantity) }} 件，
         按移动平均成本约 ¥{{ formatMoney(report.inventoryValue) }}；采购额统计已完成采购入库单。
+        本期销售退货 ¥{{ formatMoney(report.salesReturnAmount) }}，采购退货 ¥{{ formatMoney(report.purchaseReturnAmount) }}。
       </p>
     </section>
   </div>
@@ -303,6 +304,9 @@ const report = reactive({
   grossMargin: 0,
   inventoryQuantity: 0,
   inventoryValue: 0,
+  salesReturnAmount: 0,
+  salesReturnCost: 0,
+  purchaseReturnAmount: 0,
   topParts: [],
   topCustomers: [],
   topSuppliers: [],
