@@ -76,6 +76,13 @@
             <span class="money">¥{{ formatMoney(row.total_amount) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="状态" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'voided' ? 'info' : 'success'" size="small" effect="light">
+              {{ statusText(row.status) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="操作人" width="110">
           <template #default="{ row }">{{ row.operator_name || '—' }}</template>
         </el-table-column>
@@ -123,6 +130,7 @@
           </div>
 
           <div class="detail-meta">
+            <span>状态：{{ statusText(selected.status) }}</span>
             <span>操作人：{{ selected.operator_name || '—' }}</span>
             <span>创建时间：{{ dateText(selected.created_at) }}</span>
             <span v-if="selected.remark">备注：{{ selected.remark }}</span>
@@ -146,6 +154,17 @@
           </el-table>
         </div>
       </template>
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button
+          v-if="canVoid && selected?.status === 'completed'"
+          type="danger"
+          :loading="voiding"
+          @click="handleVoid"
+        >
+          整单作废
+        </el-button>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -153,13 +172,14 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, RefreshLeft, Search, Tickets } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
-import { listPurchases } from '@/api/purchases'
+import { listPurchases, voidPurchaseOrder } from '@/api/purchases'
 import { getSuppliers } from '@/api/suppliers'
 import { formatMoney, formatNumber } from '@/utils/format'
+import { isBoss } from '@/utils/permission'
 import {
   businessDate,
   isCompleteDateRange,
@@ -179,10 +199,16 @@ const dateRange = ref(trailingRange(todayInBusinessZone()))
 const suppliers = ref([])
 const detailVisible = ref(false)
 const selected = ref(null)
+const voiding = ref(false)
+const canVoid = isBoss()
 const filters = reactive({ supplierId: '', keyword: '' })
 
 function dateText(value) {
   return businessDate(value) || '—'
+}
+
+function statusText(status) {
+  return status === 'completed' ? '已完成' : status === 'voided' ? '已作废' : status || '—'
 }
 
 function itemCount(order) {
@@ -248,6 +274,31 @@ function handleSizeChange() {
 function openDetail(row) {
   selected.value = row
   detailVisible.value = true
+}
+
+async function handleVoid() {
+  if (!selected.value || voiding.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认作废采购单 ${selected.value.order_no}？库存会扣回，单据保留为已作废。`,
+      '整单作废',
+      { type: 'warning', confirmButtonText: '确认作废', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  voiding.value = true
+  try {
+    const result = await voidPurchaseOrder(selected.value.id)
+    selected.value = { ...selected.value, ...result }
+    ElMessage.success('采购单已作废，库存已扣回')
+    await load()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    voiding.value = false
+  }
 }
 
 async function loadSuppliers() {

@@ -215,11 +215,11 @@
           <el-descriptions-item label="操作人">
             {{ selectedOrder.operator_name || '—' }}
           </el-descriptions-item>
-          <el-descriptions-item label="时间">
-            {{ formatDateTime(selectedOrder.created_at) }}
+          <el-descriptions-item label="业务日期">
+            {{ selectedOrder.biz_date || formatDateTime(selectedOrder.created_at) }}
           </el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag type="success" effect="light" round>
+            <el-tag :type="selectedOrder.status === 'voided' ? 'info' : 'success'" effect="light" round>
               {{ statusText(selectedOrder.status) }}
             </el-tag>
           </el-descriptions-item>
@@ -278,6 +278,14 @@
 
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button
+          v-if="canVoid && selectedOrder?.status === 'completed'"
+          type="danger"
+          :loading="voiding"
+          @click="handleVoid"
+        >
+          整单作废
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -286,7 +294,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   InfoFilled,
   RefreshLeft,
@@ -297,9 +305,10 @@ import {
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
-import { listSales } from '@/api/sales'
+import { listSales, voidSaleOrder } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
 import { formatYuan, formatNumber } from '@/utils/format'
+import { isBoss } from '@/utils/permission'
 import {
   businessDate,
   isCompleteDateRange,
@@ -325,6 +334,8 @@ const filters = reactive({
 
 const detailVisible = ref(false)
 const selectedOrder = ref(null)
+const voiding = ref(false)
+const canVoid = isBoss()
 
 const averageAmount = computed(() =>
   total.value > 0 ? totalAmount.value / total.value : 0,
@@ -353,7 +364,13 @@ function formatTableTime(value) {
 }
 
 function statusText(status) {
-  return status === 'completed' ? '已完成' : status === 'pending' ? '待处理' : status || '—'
+  return status === 'completed'
+    ? '已完成'
+    : status === 'pending'
+      ? '待处理'
+      : status === 'voided'
+        ? '已作废'
+        : status || '—'
 }
 
 function orderQuantity(order) {
@@ -448,6 +465,31 @@ function handleSizeChange() {
 function openDetail(row) {
   selectedOrder.value = row
   detailVisible.value = true
+}
+
+async function handleVoid() {
+  if (!selectedOrder.value || voiding.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认作废销售单 ${selectedOrder.value.order_no}？库存会加回，单据保留为已作废。`,
+      '整单作废',
+      { type: 'warning', confirmButtonText: '确认作废', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  voiding.value = true
+  try {
+    const result = await voidSaleOrder(selectedOrder.value.id)
+    selectedOrder.value = { ...selectedOrder.value, ...result }
+    ElMessage.success('销售单已作废，库存已回补')
+    await loadSales()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    voiding.value = false
+  }
 }
 
 function goCreateSale() {

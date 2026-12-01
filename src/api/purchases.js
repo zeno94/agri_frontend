@@ -10,3 +10,7 @@ export function createPurchaseInbound(payload, idempotencyKey) {
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   })
 }
+
+export function voidPurchaseOrder(orderId) {
+  return request.post(`/purchases/${orderId}/void`)
+}
