@@ -15,3 +15,7 @@ export function getInventoryAdjustment(id) {
 export function createInventoryAdjustment(payload) {
   return request.post('/inventory/adjustments', payload)
 }
+
+export function listInventoryReturns(params = {}) {
+  return request.get('/inventory/returns', { params })
+}

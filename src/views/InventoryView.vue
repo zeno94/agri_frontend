@@ -170,6 +170,70 @@
             />
           </footer>
         </el-tab-pane>
+
+        <el-tab-pane label="退货记录" name="returns">
+          <div class="filter-bar inventory-filters">
+            <div class="filter-left">
+              <DateRangeFilter v-model="dateRange" class="inventory-date" />
+              <el-select v-model="returnFilters.kind" clearable placeholder="全部退货" class="source-select">
+                <el-option label="销售退货" value="sale" />
+                <el-option label="采购退货" value="purchase" />
+              </el-select>
+              <el-button type="primary" :loading="returnLoading" @click="handleReturnSearch">查询</el-button>
+              <el-button :icon="RefreshLeft" @click="handleReturnReset">重置</el-button>
+            </div>
+            <el-tag type="info" effect="plain">共 {{ formatNumber(returnTotal) }} 张</el-tag>
+          </div>
+
+          <el-table v-loading="returnLoading" :data="returnRows" row-key="kind + '-' + id" class="movement-table">
+            <el-table-column label="退货单号" min-width="185">
+              <template #default="{ row }"><strong class="order-no">{{ row.return_no }}</strong></template>
+            </el-table-column>
+            <el-table-column label="类型" width="100">
+              <template #default="{ row }">
+                <el-tag size="small" effect="plain">{{ row.kind === 'sale' ? '销售退货' : '采购退货' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="原单号" min-width="175">
+              <template #default="{ row }">{{ row.order_no || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="往来单位" min-width="170" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.partner_name || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="日期" width="112" align="center">
+              <template #default="{ row }">{{ row.biz_date }}</template>
+            </el-table-column>
+            <el-table-column label="明细" width="74" align="right">
+              <template #default="{ row }">{{ formatNumber(row.item_count) }}</template>
+            </el-table-column>
+            <el-table-column label="金额" width="130" align="right">
+              <template #default="{ row }">¥{{ formatMoney(row.total_amount) }}</template>
+            </el-table-column>
+            <el-table-column label="操作人" width="100">
+              <template #default="{ row }">{{ row.operator_name || '—' }}</template>
+            </el-table-column>
+            <template #empty>
+              <div class="table-empty">
+                <strong>当前区间没有退货记录</strong>
+                <p>销售记录/采购记录详情里可以发起部分退货。</p>
+              </div>
+            </template>
+          </el-table>
+
+          <footer class="table-footer">
+            <span class="page-hint">第 {{ returnPage }} 页</span>
+            <el-pagination
+              v-model:current-page="returnPage"
+              v-model:page-size="returnPageSize"
+              :page-sizes="[20, 50, 100]"
+              :total="returnTotal"
+              background
+              layout="total, sizes, prev, pager, next"
+              @size-change="handleReturnSizeChange"
+              @current-change="loadReturns"
+            />
+          </footer>
+        </el-tab-pane>
       </el-tabs>
     </section>
 
@@ -263,7 +327,12 @@ import { ElMessage } from 'element-plus'
 import { Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
-import { createInventoryAdjustment, listInventoryAdjustments, listInventoryMovements } from '@/api/inventory'
+import {
+  createInventoryAdjustment,
+  listInventoryAdjustments,
+  listInventoryMovements,
+  listInventoryReturns,
+} from '@/api/inventory'
 import { getPartOptions } from '@/api/parts'
 import { isBoss } from '@/utils/permission'
 import { formatMoney, formatNumber } from '@/utils/format'
@@ -313,6 +382,13 @@ const adjustmentPageSize = ref(20)
 const adjustmentLoading = ref(false)
 const adjustmentDetailVisible = ref(false)
 const selectedAdjustment = ref(null)
+
+const returnRows = ref([])
+const returnTotal = ref(0)
+const returnPage = ref(1)
+const returnPageSize = ref(20)
+const returnLoading = ref(false)
+const returnFilters = reactive({ kind: '' })
 
 const createVisible = ref(false)
 const creating = ref(false)
@@ -486,10 +562,51 @@ async function submitAdjustment() {
   }
 }
 
+async function loadReturns() {
+  if (isReversedDateRange(dateRange.value)) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  const params = { page: returnPage.value, size: returnPageSize.value }
+  if (isCompleteDateRange(dateRange.value)) {
+    params.start_date = dateRange.value[0]
+    params.end_date = dateRange.value[1]
+  }
+  if (returnFilters.kind) params.kind = returnFilters.kind
+
+  returnLoading.value = true
+  try {
+    const result = await listInventoryReturns(params)
+    returnRows.value = result?.items || []
+    returnTotal.value = Number(result?.total) || 0
+  } catch {
+    // 统一错误提示由 Axios 拦截器处理。
+  } finally {
+    returnLoading.value = false
+  }
+}
+
+function handleReturnSearch() {
+  returnPage.value = 1
+  loadReturns()
+}
+
+async function handleReturnReset() {
+  returnFilters.kind = ''
+  dateRange.value = await resolveDefaultRange()
+  returnPage.value = 1
+  loadReturns()
+}
+
+function handleReturnSizeChange() {
+  returnPage.value = 1
+  loadReturns()
+}
+
 async function refreshAll() {
   loading.value = true
   try {
-    await Promise.all([loadMovements(), loadAdjustments(), loadParts()])
+    await Promise.all([loadMovements(), loadAdjustments(), loadReturns(), loadParts()])
   } finally {
     loading.value = false
   }
@@ -498,7 +615,7 @@ async function refreshAll() {
 onMounted(async () => {
   loadParts()
   dateRange.value = await resolveDefaultRange()
-  await Promise.all([loadMovements(), loadAdjustments()])
+  await Promise.all([loadMovements(), loadAdjustments(), loadReturns()])
 })
 </script>
 
