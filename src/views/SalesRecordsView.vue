@@ -215,11 +215,11 @@
           <el-descriptions-item label="操作人">
             {{ selectedOrder.operator_name || '—' }}
           </el-descriptions-item>
-          <el-descriptions-item label="时间">
-            {{ formatDateTime(selectedOrder.created_at) }}
+          <el-descriptions-item label="业务日期">
+            {{ selectedOrder.biz_date || formatDateTime(selectedOrder.created_at) }}
           </el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag type="success" effect="light" round>
+            <el-tag :type="selectedOrder.status === 'voided' ? 'info' : 'success'" effect="light" round>
               {{ statusText(selectedOrder.status) }}
             </el-tag>
           </el-descriptions-item>
@@ -278,6 +278,55 @@
 
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button
+          v-if="canVoid && selectedOrder?.status === 'completed'"
+          type="primary"
+          plain
+          @click="openReturn"
+        >
+          销售退货
+        </el-button>
+        <el-button
+          v-if="canVoid && selectedOrder?.status === 'completed'"
+          type="danger"
+          :loading="voiding"
+          @click="handleVoid"
+        >
+          整单作废
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="returnVisible" width="720px" title="销售退货" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <div class="return-form-grid">
+          <el-form-item label="退货日期">
+            <el-date-picker v-model="returnForm.biz_date" type="date" value-format="YYYY-MM-DD" :clearable="false" />
+          </el-form-item>
+          <el-form-item label="退货原因">
+            <el-input v-model="returnForm.reason" maxlength="255" placeholder="例如：客户型号不匹配 / 质量问题" />
+          </el-form-item>
+        </div>
+        <el-table :data="returnForm.items" size="small">
+          <el-table-column label="配件" min-width="200">
+            <template #default="{ row }">{{ row.part_name }}</template>
+          </el-table-column>
+          <el-table-column label="原销售数量" width="110" align="right">
+            <template #default="{ row }">{{ formatNumber(row.max) }}</template>
+          </el-table-column>
+          <el-table-column label="本次退货" width="140" align="right">
+            <template #default="{ row }">
+              <el-input-number v-model="row.quantity" :min="0" :max="row.max" :precision="0" controls-position="right" size="small" />
+            </template>
+          </el-table-column>
+          <el-table-column label="成交单价" width="110" align="right">
+            <template #default="{ row }">¥{{ formatYuan(row.price) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-form>
+      <template #footer>
+        <el-button @click="returnVisible = false">取消</el-button>
+        <el-button type="primary" :loading="returning" @click="submitReturn">确认退货</el-button>
       </template>
     </el-dialog>
   </div>
@@ -286,7 +335,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   InfoFilled,
   RefreshLeft,
@@ -297,9 +346,10 @@ import {
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
-import { listSales } from '@/api/sales'
+import { createSaleReturn, listSales, voidSaleOrder } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
 import { formatYuan, formatNumber } from '@/utils/format'
+import { isBoss } from '@/utils/permission'
 import {
   businessDate,
   isCompleteDateRange,
@@ -325,6 +375,11 @@ const filters = reactive({
 
 const detailVisible = ref(false)
 const selectedOrder = ref(null)
+const voiding = ref(false)
+const canVoid = isBoss()
+const returnVisible = ref(false)
+const returning = ref(false)
+const returnForm = reactive({ biz_date: todayInBusinessZone(), reason: '', items: [] })
 
 const averageAmount = computed(() =>
   total.value > 0 ? totalAmount.value / total.value : 0,
@@ -353,7 +408,13 @@ function formatTableTime(value) {
 }
 
 function statusText(status) {
-  return status === 'completed' ? '已完成' : status === 'pending' ? '待处理' : status || '—'
+  return status === 'completed'
+    ? '已完成'
+    : status === 'pending'
+      ? '待处理'
+      : status === 'voided'
+        ? '已作废'
+        : status || '—'
 }
 
 function orderQuantity(order) {
@@ -385,7 +446,9 @@ async function loadCustomers() {
 async function resolveDefaultRange() {
   try {
     const latest = await listSales({ page: 1, size: 1 })
-    const end = businessDate(latest?.items?.[0]?.created_at) || todayInBusinessZone()
+    const end = latest?.items?.[0]?.biz_date
+      || businessDate(latest?.items?.[0]?.created_at)
+      || todayInBusinessZone()
     return trailingRange(end)
   } catch {
     return trailingRange(todayInBusinessZone())
@@ -446,6 +509,77 @@ function handleSizeChange() {
 function openDetail(row) {
   selectedOrder.value = row
   detailVisible.value = true
+}
+
+function openReturn() {
+  if (!selectedOrder.value) return
+  returnForm.biz_date = selectedOrder.value.biz_date || todayInBusinessZone()
+  returnForm.reason = ''
+  returnForm.items = (selectedOrder.value.items || []).map((item) => ({
+    sale_item_id: item.id,
+    part_name: item.part_name || `配件 #${item.part_id}`,
+    max: Number(item.quantity) || 0,
+    quantity: 0,
+    price: Number(item.price) || 0,
+  }))
+  returnVisible.value = true
+}
+
+async function submitReturn() {
+  if (!selectedOrder.value || returning.value) return
+  const items = returnForm.items
+    .filter((item) => item.sale_item_id && Number(item.quantity) > 0)
+    .map((item) => ({ sale_item_id: item.sale_item_id, quantity: Number(item.quantity) }))
+  if (!items.length) {
+    ElMessage.warning('请填写至少一条退货数量')
+    return
+  }
+  if (!returnForm.reason.trim()) {
+    ElMessage.warning('请填写退货原因')
+    return
+  }
+
+  returning.value = true
+  try {
+    await createSaleReturn(selectedOrder.value.id, {
+      biz_date: returnForm.biz_date,
+      reason: returnForm.reason.trim(),
+      items,
+    })
+    ElMessage.success('销售退货已过账，库存已回补')
+    returnVisible.value = false
+    detailVisible.value = false
+    await loadSales()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    returning.value = false
+  }
+}
+
+async function handleVoid() {
+  if (!selectedOrder.value || voiding.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认作废销售单 ${selectedOrder.value.order_no}？库存会加回，单据保留为已作废。`,
+      '整单作废',
+      { type: 'warning', confirmButtonText: '确认作废', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  voiding.value = true
+  try {
+    const result = await voidSaleOrder(selectedOrder.value.id)
+    selectedOrder.value = { ...selectedOrder.value, ...result }
+    ElMessage.success('销售单已作废，库存已回补')
+    await loadSales()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  } finally {
+    voiding.value = false
+  }
 }
 
 function goCreateSale() {

@@ -81,7 +81,7 @@
         <strong class="stat-value money" :class="{ 'is-negative': report.grossProfit < 0 }">
           <small>¥</small>{{ formatMoney(report.grossProfit) }}
         </strong>
-        <p class="stat-foot">毛利率 {{ formatPercent(report.grossMargin) }} · 按参考进货价估算</p>
+        <p class="stat-foot">毛利率 {{ formatPercent(report.grossMargin) }} · 按销售时成本快照</p>
       </article>
 
       <article class="stat-card">
@@ -224,8 +224,10 @@
     <section class="report-note">
       <span class="note-icon"><el-icon><InfoFilled /></el-icon></span>
       <p>
-        销售额为实际成交金额合计；毛利 = 销售额 - 按配件当前参考进货价估算的销售成本，
-        未扣除房租、人工、运输和税费。采购额统计已完成采购入库单，不等同于销售成本。
+        销售额为实际成交金额合计；销售成本按销售发生时的移动平均成本快照计算，
+        未扣除房租、人工、运输和税费。当前库存 {{ formatNumber(report.inventoryQuantity) }} 件，
+        按移动平均成本约 ¥{{ formatMoney(report.inventoryValue) }}；采购额统计已完成采购入库单。
+        本期销售退货 ¥{{ formatMoney(report.salesReturnAmount) }}，采购退货 ¥{{ formatMoney(report.purchaseReturnAmount) }}。
       </p>
     </section>
   </div>
@@ -300,6 +302,11 @@ const report = reactive({
   purchaseOrderCount: 0,
   grossProfit: 0,
   grossMargin: 0,
+  inventoryQuantity: 0,
+  inventoryValue: 0,
+  salesReturnAmount: 0,
+  salesReturnCost: 0,
+  purchaseReturnAmount: 0,
   topParts: [],
   topCustomers: [],
   topSuppliers: [],

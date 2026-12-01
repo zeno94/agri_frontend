@@ -6,6 +6,9 @@
       description="登记供应商到货明细，完成入库后对应配件库存将同步增加。"
     >
       <template #actions>
+        <el-button :icon="Tickets" @click="router.push('/purchases')">
+          采购记录
+        </el-button>
         <el-button
           :icon="Refresh"
           :loading="optionsLoading"
@@ -26,7 +29,7 @@
           </div>
           <span class="date-note">
             <el-icon><Calendar /></el-icon>
-            {{ todayText }}
+            {{ form.biz_date }} 入库
           </span>
         </header>
 
@@ -63,7 +66,13 @@
             </el-form-item>
             <div class="document-date">
               <span>入库日期</span>
-              <strong>{{ todayText }}</strong>
+              <el-date-picker
+                v-model="form.biz_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :clearable="false"
+                class="purchase-date-picker"
+              />
             </div>
           </div>
 
@@ -234,7 +243,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   Calendar,
@@ -249,10 +258,12 @@ import PageHeader from '@/components/PageHeader.vue'
 import { getPartOptions } from '@/api/parts'
 import { getSuppliers } from '@/api/suppliers'
 import { createPurchaseInbound } from '@/api/purchases'
-import { formatDate, formatMoney, formatNumber } from '@/utils/format'
+import { formatMoney, formatNumber } from '@/utils/format'
+import { todayInBusinessZone } from '@/utils/dateRange'
 import { newIdempotencyKey } from '@/utils/idempotency'
 
 const route = useRoute()
+const router = useRouter()
 const parts = ref([])
 const suppliers = ref([])
 const optionsLoading = ref(false)
@@ -273,6 +284,7 @@ function createLine(partId = null) {
 
 const form = reactive({
   supplier_id: null,
+  biz_date: todayInBusinessZone(),
   items: [createLine()],
 })
 
@@ -303,8 +315,6 @@ const itemRules = {
     },
   ],
 }
-
-const todayText = formatDate(new Date(), false)
 
 const selectedSupplier = computed(() =>
   suppliers.value.find(
@@ -406,6 +416,7 @@ function handleReset() {
   if (submitting.value) return
   formRef.value?.clearValidate()
   form.supplier_id = null
+  form.biz_date = todayInBusinessZone()
   form.items = [createLine()]
   submitKey.value = newIdempotencyKey()
   ElMessage.info('已清空当前入库单')
@@ -429,6 +440,7 @@ async function handleSubmit() {
 
   const payload = {
     supplier_id: form.supplier_id,
+    biz_date: form.biz_date,
     items: form.items.map((line) => ({
       part_id: line.part_id,
       quantity: Number(line.quantity),
@@ -567,6 +579,10 @@ onMounted(loadOptions)
   color: var(--erp-ink-soft);
   font-size: 12px;
   font-weight: 600;
+}
+
+.purchase-date-picker {
+  width: 148px;
 }
 
 .details-heading {

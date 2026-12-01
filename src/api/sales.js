@@ -12,3 +12,11 @@ export function createSaleOutbound(payload, idempotencyKey) {
 export function listSales(params = {}) {
   return request.get('/sales', { params })
 }
+
+export function voidSaleOrder(orderId) {
+  return request.post(`/sales/${orderId}/void`)
+}
+
+export function createSaleReturn(orderId, payload) {
+  return request.post(`/sales/${orderId}/returns`, payload)
+}

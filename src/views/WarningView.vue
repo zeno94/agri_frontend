@@ -6,6 +6,9 @@
       description="关注库存低于安全线的配件，及时安排采购补货，避免影响销售与农忙作业。"
     >
       <template #actions>
+        <el-button :icon="Tickets" @click="router.push('/inventory')">
+          库存流水
+        </el-button>
         <el-button :icon="Refresh" :loading="loading" @click="refreshWarnings">
           刷新预警
         </el-button>
@@ -160,6 +163,7 @@ import {
   InfoFilled,
   Refresh,
   ShoppingCart,
+  Tickets,
   WarningFilled,
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
