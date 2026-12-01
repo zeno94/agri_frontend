@@ -138,7 +138,7 @@
       <el-form ref="formRef" :model="form" :rules="formRules" label-position="top">
         <div class="form-grid">
           <el-form-item label="客户姓名" prop="name" class="span-2">
-            <el-input v-model="form.name" placeholder="例如：王建军（邢口镇冷屯村）" maxlength="100" />
+            <el-input v-model="form.name" placeholder="例如：王建军" maxlength="100" />
           </el-form-item>
           <el-form-item label="电话" prop="phone"><el-input v-model="form.phone" placeholder="手机或座机" maxlength="30" /></el-form-item>
           <el-form-item label="市"><el-input v-model="form.city" placeholder="例如：开封市" maxlength="50" /></el-form-item>
