@@ -80,15 +80,15 @@
               </div>
               <div v-if="canOverridePrice" class="line-field line-price-field">
                 <label>成交单价</label>
-                <el-input-number v-model="item.unit_price" :min="1" :precision="0" :step="1" controls-position="right" :disabled="!partFor(item)" />
+                <el-input-number v-model="item.unit_price" :min="0.01" :precision="2" :step="0.5" controls-position="right" :disabled="!partFor(item)" />
               </div>
               <div v-else class="line-field line-price-field">
                 <label>零售价</label>
-                <span class="line-price-text money">¥{{ formatYuan(partFor(item)?.price || 0) }}</span>
+                <span class="line-price-text money">¥{{ formatMoney(partFor(item)?.price || 0) }}</span>
               </div>
               <div class="line-subtotal">
                 <span>小计</span>
-                <strong class="money">¥{{ formatYuan(lineTotal(item)) }}</strong>
+                <strong class="money">¥{{ formatMoney(lineTotal(item)) }}</strong>
               </div>
               <el-button class="line-remove" link type="danger" :disabled="form.items.length === 1" @click="removeItem(index)">删除</el-button>
             </div>
@@ -136,7 +136,7 @@
           <div class="bill-amount">
             <span>预计销售金额</span>
             <strong class="money">
-              <small>¥</small>{{ formatYuan(estimatedTotal) }}
+              <small>¥</small>{{ formatMoney(estimatedTotal) }}
             </strong>
             <p>实际成交金额以后端出库记录为准</p>
           </div>
@@ -179,7 +179,7 @@ import { createSaleOutbound } from '@/api/sales'
 import { getErrorMessage } from '@/utils/request'
 import { newIdempotencyKey } from '@/utils/idempotency'
 import { isBoss } from '@/utils/permission'
-import { formatYuan, formatNumber } from '@/utils/format'
+import { formatMoney, formatNumber } from '@/utils/format'
 import { todayInBusinessZone } from '@/utils/dateRange'
 
 const formRef = ref(null)
@@ -357,8 +357,8 @@ function validateItems() {
     }
     if (canOverridePrice && item.unit_price !== null && item.unit_price !== undefined) {
       const price = Number(item.unit_price)
-      if (!Number.isFinite(price) || price <= 0 || !Number.isInteger(price)) {
-        ElMessage.warning(`「${part.name}」的成交单价必须是大于 0 的整数`)
+      if (!Number.isFinite(price) || price <= 0 || Math.round(price * 100) !== price * 100) {
+        ElMessage.warning(`「${part.name}」的成交单价必须大于 0，最多两位小数`)
         return null
       }
     }
@@ -392,7 +392,7 @@ async function handleSubmit() {
   try {
     const result = await createSaleOutbound(payload, submitKey.value)
     ElMessage.success(
-      `销售出库成功，共 ${formatNumber(items.length)} 种配件，实收 ¥${formatYuan(result?.total_amount)}`,
+      `销售出库成功，共 ${formatNumber(items.length)} 种配件，实收 ¥${formatMoney(result?.total_amount)}`,
     )
     form.items = [createItem()]
     form.remark = ''

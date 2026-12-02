@@ -46,7 +46,7 @@
       </div>
       <span class="result-hint">
         筛选总额
-        <strong class="money">¥{{ formatYuan(totalAmount) }}</strong>
+        <strong class="money">¥{{ formatMoney(totalAmount) }}</strong>
       </span>
     </section>
 
@@ -57,7 +57,7 @@
           <span class="summary-icon"><el-icon><Wallet /></el-icon></span>
         </div>
         <strong class="summary-value money">
-          <small>¥</small>{{ formatYuan(totalAmount) }}
+          <small>¥</small>{{ formatMoney(totalAmount) }}
         </strong>
         <p>当前筛选条件下的实收金额合计</p>
       </article>
@@ -77,7 +77,7 @@
           <span class="summary-icon summary-icon--gold"><el-icon><TrendCharts /></el-icon></span>
         </div>
         <strong class="summary-value money">
-          <small>¥</small>{{ formatYuan(averageAmount) }}
+          <small>¥</small>{{ formatMoney(averageAmount) }}
         </strong>
         <p>筛选销售额 ÷ 销售单数</p>
       </article>
@@ -140,7 +140,7 @@
 
         <el-table-column label="金额" width="94" align="right">
           <template #default="{ row }">
-            <span class="amount-cell money">¥{{ formatYuan(row.total_amount) }}</span>
+            <span class="amount-cell money">¥{{ formatMoney(row.total_amount) }}</span>
           </template>
         </el-table-column>
 
@@ -226,7 +226,7 @@
           </el-descriptions-item>
           <el-descriptions-item label="销售金额">
             <strong class="detail-amount money">
-              ¥{{ formatYuan(selectedOrder.total_amount) }}
+              ¥{{ formatMoney(selectedOrder.total_amount) }}
             </strong>
           </el-descriptions-item>
           <el-descriptions-item label="备注">
@@ -247,10 +247,10 @@
             <div class="detail-item-main">
               <strong>{{ item.part_name || `配件 #${item.part_id}` }}</strong>
               <small>
-                {{ formatNumber(item.quantity) }} 件 × ¥{{ formatYuan(item.price) }}
+                {{ formatNumber(item.quantity) }} 件 × ¥{{ formatMoney(item.price) }}
               </small>
             </div>
-            <strong class="money">¥{{ formatYuan(item.amount) }}</strong>
+            <strong class="money">¥{{ formatMoney(item.amount) }}</strong>
           </div>
         </div>
         <el-table v-else :data="selectedOrder.items || []" size="small" border>
@@ -266,12 +266,12 @@
           </el-table-column>
           <el-table-column label="成交单价" width="120" align="right">
             <template #default="{ row }">
-              ¥{{ formatYuan(row.price) }}
+              ¥{{ formatMoney(row.price) }}
             </template>
           </el-table-column>
           <el-table-column label="小计" width="120" align="right">
             <template #default="{ row }">
-              <strong class="money">¥{{ formatYuan(row.amount) }}</strong>
+              <strong class="money">¥{{ formatMoney(row.amount) }}</strong>
             </template>
           </el-table-column>
         </el-table>
@@ -322,7 +322,7 @@
             </template>
           </el-table-column>
           <el-table-column label="成交单价" width="110" align="right">
-            <template #default="{ row }">¥{{ formatYuan(row.price) }}</template>
+            <template #default="{ row }">¥{{ formatMoney(row.price) }}</template>
           </el-table-column>
         </el-table>
       </el-form>
@@ -352,7 +352,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import DateRangeFilter from '@/components/DateRangeFilter.vue'
 import { createSaleReturn, listSales, voidSaleOrder } from '@/api/sales'
 import { getCustomers } from '@/api/customers'
-import { formatYuan, formatNumber } from '@/utils/format'
+import { formatMoney, formatNumber } from '@/utils/format'
 import { isBoss } from '@/utils/permission'
 import { downloadCsv } from '@/api/exports'
 import { printTable } from '@/utils/print'
@@ -598,10 +598,10 @@ function printOrder() {
     rows: (order.items || []).map((item) => [
       item.part_name || `配件 #${item.part_id}`,
       formatNumber(item.quantity),
-      `¥${formatYuan(item.price)}`,
-      `¥${formatYuan(item.amount)}`,
+      `¥${formatMoney(item.price)}`,
+      `¥${formatMoney(item.amount)}`,
     ]),
-    footer: `合计：¥${formatYuan(order.total_amount)}`,
+    footer: `合计：¥${formatMoney(order.total_amount)}`,
   })
   if (!opened) ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
 }
