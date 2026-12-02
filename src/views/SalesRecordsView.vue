@@ -7,6 +7,7 @@
     >
       <template #actions>
         <el-button :icon="Download" @click="handleExport">导出 CSV</el-button>
+        <el-button :icon="Tickets" @click="router.push('/inventory?tab=returns')">退货记录</el-button>
         <el-tag type="info" effect="plain" round>
           共 {{ formatNumber(total) }} 单
         </el-tag>
@@ -109,8 +110,15 @@
           <template #default="{ row }">
             <div class="order-no-cell">
               <strong>{{ row.order_no }}</strong>
-              <small>{{ statusText(row.status) }}</small>
             </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="订单状态" width="104" align="center">
+          <template #default="{ row }">
+            <el-tag :type="orderStatusType(row)" size="small" effect="light" round>
+              {{ orderStatusText(row) }}
+            </el-tag>
           </template>
         </el-table-column>
 
@@ -220,8 +228,8 @@
             {{ selectedOrder.biz_date || formatDateTime(selectedOrder.created_at) }}
           </el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="selectedOrder.status === 'voided' ? 'info' : 'success'" effect="light" round>
-              {{ statusText(selectedOrder.status) }}
+            <el-tag :type="orderStatusType(selectedOrder)" effect="light" round>
+              {{ orderStatusText(selectedOrder) }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="销售金额">
@@ -248,6 +256,7 @@
               <strong>{{ item.part_name || `配件 #${item.part_id}` }}</strong>
               <small>
                 {{ formatNumber(item.quantity) }} 件 × ¥{{ formatMoney(item.price) }}
+                · 已退 {{ formatNumber(item.returned_quantity) }} / 可退 {{ formatNumber(item.returnable_quantity ?? item.quantity) }}
               </small>
             </div>
             <strong class="money">¥{{ formatMoney(item.amount) }}</strong>
@@ -262,6 +271,11 @@
           <el-table-column label="数量" width="90" align="right">
             <template #default="{ row }">
               {{ formatNumber(row.quantity) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="已退/可退" width="120" align="center">
+            <template #default="{ row }">
+              {{ formatNumber(row.returned_quantity) }} / {{ formatNumber(row.returnable_quantity ?? row.quantity) }}
             </template>
           </el-table-column>
           <el-table-column label="成交单价" width="120" align="right">
@@ -313,12 +327,26 @@
           <el-table-column label="配件" min-width="200">
             <template #default="{ row }">{{ row.part_name }}</template>
           </el-table-column>
-          <el-table-column label="原销售数量" width="110" align="right">
+          <el-table-column label="原销售" width="86" align="right">
+            <template #default="{ row }">{{ formatNumber(row.original) }}</template>
+          </el-table-column>
+          <el-table-column label="已退" width="78" align="right">
+            <template #default="{ row }">{{ formatNumber(row.returned) }}</template>
+          </el-table-column>
+          <el-table-column label="可退" width="78" align="right">
             <template #default="{ row }">{{ formatNumber(row.max) }}</template>
           </el-table-column>
-          <el-table-column label="本次退货" width="140" align="right">
+          <el-table-column label="本次退货" width="132" align="right">
             <template #default="{ row }">
-              <el-input-number v-model="row.quantity" :min="0" :max="row.max" :precision="0" controls-position="right" size="small" />
+              <el-input-number
+                v-model="row.quantity"
+                :min="0"
+                :max="row.max"
+                :precision="0"
+                :disabled="row.max <= 0"
+                controls-position="right"
+                size="small"
+              />
             </template>
           </el-table-column>
           <el-table-column label="成交单价" width="110" align="right">
@@ -423,6 +451,20 @@ function statusText(status) {
         : status || '—'
 }
 
+function orderStatusText(order) {
+  if (order.status === 'voided') return '已作废'
+  if (order.return_status === 'full') return '全部退货'
+  if (order.return_status === 'partial') return '部分退货'
+  return statusText(order.status)
+}
+
+function orderStatusType(order) {
+  if (order.status === 'voided') return 'info'
+  if (order.return_status === 'full') return 'warning'
+  if (order.return_status === 'partial') return 'warning'
+  return 'success'
+}
+
 function orderQuantity(order) {
   return (order.items || []).reduce(
     (sum, item) => sum + (Number(item.quantity) || 0),
@@ -521,13 +563,19 @@ function openReturn() {
   if (!selectedOrder.value) return
   returnForm.biz_date = selectedOrder.value.biz_date || todayInBusinessZone()
   returnForm.reason = ''
-  returnForm.items = (selectedOrder.value.items || []).map((item) => ({
-    sale_item_id: item.id,
-    part_name: item.part_name || `配件 #${item.part_id}`,
-    max: Number(item.quantity) || 0,
-    quantity: 0,
-    price: Number(item.price) || 0,
-  }))
+  returnForm.items = (selectedOrder.value.items || []).map((item) => {
+    const original = Number(item.quantity) || 0
+    const returned = Number(item.returned_quantity) || 0
+    return {
+      sale_item_id: item.id,
+      part_name: item.part_name || `配件 #${item.part_id}`,
+      original,
+      returned,
+      max: Math.max(original - returned, 0),
+      quantity: 0,
+      price: Number(item.price) || 0,
+    }
+  })
   returnVisible.value = true
 }
 

@@ -353,6 +353,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Printer, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -379,7 +380,8 @@ import {
 } from '@/utils/dateRange'
 
 const canManage = isBoss()
-const activeTab = ref('movements')
+const route = useRoute()
+const activeTab = ref(route.query.tab === 'returns' ? 'returns' : 'movements')
 const loading = ref(false)
 const parts = ref([])
 
