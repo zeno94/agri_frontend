@@ -303,7 +303,7 @@
           销售退货
         </el-button>
         <el-button
-          v-if="canVoid && selectedOrder?.status === 'completed'"
+          v-if="canVoid && selectedOrder?.status === 'completed' && selectedOrder?.return_status === 'none'"
           type="danger"
           :loading="voiding"
           @click="handleVoid"
