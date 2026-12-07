@@ -51,6 +51,7 @@
         <el-input v-model="filters.town" class="town-input" placeholder="乡镇，如 邢口镇" clearable />
         <el-button type="primary" :loading="loading" @click="handleSearch">查询</el-button>
         <el-button :icon="RefreshLeft" @click="handleReset">重置</el-button>
+        <el-checkbox v-model="includeInactive" @change="handleSearch">显示已停用</el-checkbox>
       </div>
       <span class="result-hint">共 <strong>{{ formatNumber(total) }}</strong> 户</span>
     </section>
@@ -70,7 +71,10 @@
             <div class="person-cell">
               <span class="person-avatar">{{ firstChar(row.name) }}</span>
               <span class="person-copy">
-                <strong>{{ row.name }}</strong>
+                <strong>
+                  {{ row.name }}
+                  <el-tag v-if="row.is_active === false" type="info" size="small" effect="plain">已停用</el-tag>
+                </strong>
                 <small>{{ row.phone || '未留电话' }}</small>
               </span>
             </div>
@@ -94,10 +98,17 @@
         <el-table-column label="下次跟进" width="100">
           <template #default="{ row }">{{ formatTime(row.next_follow_up_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="112" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button link @click="openEdit(row)">编辑</el-button>
+            <el-button
+              v-if="canManageCustomers"
+              link
+              :type="row.is_active === false ? 'success' : 'warning'"
+              @click="handleToggleActive(row)"
+            >{{ row.is_active === false ? '启用' : '停用' }}</el-button>
+            <el-button v-if="canManageCustomers" link type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -238,11 +249,20 @@
 
 <script setup>
 import { nextTick, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, RefreshLeft, Search, Tickets, UserFilled, Wallet } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { addCustomerFollowup, createCustomer, getCustomerDetail, getCustomerPage, updateCustomer } from '@/api/customers'
+import {
+  addCustomerFollowup,
+  createCustomer,
+  deleteCustomer,
+  getCustomerDetail,
+  getCustomerPage,
+  updateCustomer,
+} from '@/api/customers'
 import { formatNumber, formatYuan } from '@/utils/format'
+import { getErrorMessage } from '@/utils/request'
+import { isBoss } from '@/utils/permission'
 
 const customerTypes = ['其他']
 const cropOptions = ['小麦', '玉米', '大蒜', '棉花', '蔬菜', '其他']
@@ -255,6 +275,8 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
 const filters = reactive({ keyword: '', town: '' })
+const includeInactive = ref(false)
+const canManageCustomers = isBoss()
 const totalAmount = ref(0)
 const totalOrders = ref(0)
 
@@ -312,6 +334,7 @@ async function loadCustomers() {
       size: pageSize.value,
       keyword: filters.keyword.trim() || undefined,
       town: filters.town.trim() || undefined,
+      include_inactive: includeInactive.value || undefined,
     })
     rows.value = result.items
     total.value = result.total
@@ -330,6 +353,7 @@ function handleSearch() {
 function handleReset() {
   filters.keyword = ''
   filters.town = ''
+  includeInactive.value = false
   page.value = 1
   loadCustomers()
 }
@@ -337,6 +361,68 @@ function handleReset() {
 function handleSizeChange() {
   page.value = 1
   loadCustomers()
+}
+
+async function handleToggleActive(row) {
+  const nextActive = row.is_active === false
+  try {
+    await ElMessageBox.confirm(
+      nextActive
+        ? `确认重新启用「${row.name}」？启用后会重新出现在销售客户下拉中。`
+        : `确认停用「${row.name}」？停用后不会出现在销售客户下拉中，历史订单和统计仍保留。`,
+      nextActive ? '启用客户' : '停用客户',
+      { type: 'warning', confirmButtonText: nextActive ? '确认启用' : '确认停用', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await updateCustomer(row.id, { is_active: nextActive })
+    ElMessage.success(nextActive ? '客户已启用' : '客户已停用')
+    await loadCustomers()
+  } catch {
+    // 错误提示由 Axios 拦截器统一处理。
+  }
+}
+
+async function handleDelete(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除「${row.name}」？只有没有订单和跟进记录的客户可以直接删除，删除后不可恢复。`,
+      '删除客户',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  try {
+    await deleteCustomer(row.id, { skipErrorMessage: true })
+    ElMessage.success('客户已删除')
+    await loadCustomers()
+  } catch (error) {
+    if (error.response?.status === 409) {
+      const detail = error.response?.data?.detail || {}
+      try {
+        await ElMessageBox.confirm(
+          `该客户有 ${detail.order_count || 0} 张订单、${detail.followup_count || 0} 条跟进记录，不能删除。\n是否改为停用？停用后历史数据保留，只是不再出现在销售下拉中。`,
+          '客户有历史记录',
+          { type: 'warning', confirmButtonText: '改为停用', cancelButtonText: '取消' },
+        )
+      } catch {
+        return
+      }
+      try {
+        await updateCustomer(row.id, { is_active: false })
+        ElMessage.success('客户已停用')
+        await loadCustomers()
+      } catch {
+        // 错误提示由 Axios 拦截器统一处理。
+      }
+      return
+    }
+    ElMessage.error(getErrorMessage(error, '删除客户失败'))
+  }
 }
 
 function openCreate() {

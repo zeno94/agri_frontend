@@ -28,8 +28,12 @@ export function createQuickCustomer(payload, config = {}) {
   return request.post('/customers/quick', payload, config)
 }
 
-export function updateCustomer(customerId, payload) {
-  return request.patch(`/customers/${customerId}`, payload)
+export function updateCustomer(customerId, payload, config = {}) {
+  return request.patch(`/customers/${customerId}`, payload, config)
+}
+
+export function deleteCustomer(customerId, config = {}) {
+  return request.delete(`/customers/${customerId}`, config)
 }
 
 export function addCustomerFollowup(customerId, payload) {
