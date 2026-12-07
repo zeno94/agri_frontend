@@ -30,14 +30,17 @@
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="sale-form">
           <div class="form-grid">
             <el-form-item label="客户" prop="customer_id">
-              <el-select v-model="form.customer_id" placeholder="请选择本次销售客户" filterable clearable :loading="optionsLoading" no-data-text="暂无可选客户">
-                <el-option v-for="customer in customers" :key="customer.id" :label="customer.display_name || customer.name || `客户 #${customer.id}`" :value="customer.id">
-                  <div class="option-line">
-                    <span>{{ customer.display_name || customer.name || `客户 #${customer.id}` }}</span>
-                    <small v-if="customer.phone">{{ customer.phone }}</small>
-                  </div>
-                </el-option>
-              </el-select>
+              <div class="customer-picker">
+                <el-select v-model="form.customer_id" placeholder="请选择本次销售客户" filterable clearable :loading="optionsLoading" no-data-text="暂无可选客户">
+                  <el-option v-for="customer in customers" :key="customer.id" :label="customer.display_name || customer.name || `客户 #${customer.id}`" :value="customer.id">
+                    <div class="option-line">
+                      <span>{{ customer.display_name || customer.name || `客户 #${customer.id}` }}</span>
+                      <small v-if="customer.phone">{{ customer.phone }}</small>
+                    </div>
+                  </el-option>
+                </el-select>
+                <el-button class="quick-customer-button" :icon="Plus" @click="openQuickCustomer">新客户</el-button>
+              </div>
             </el-form-item>
             <el-form-item label="业务日期" prop="biz_date">
               <el-date-picker
@@ -165,6 +168,30 @@
         </section>
       </aside>
     </div>
+
+    <el-dialog v-model="quickCustomerVisible" width="520px" title="快速新建客户" :close-on-click-modal="false">
+      <el-form ref="quickCustomerFormRef" :model="quickCustomerForm" :rules="quickCustomerRules" label-position="top">
+        <el-form-item label="客户姓名" prop="name">
+          <el-input v-model="quickCustomerForm.name" maxlength="100" placeholder="例如：王建军" @keyup.enter="saveQuickCustomer" />
+        </el-form-item>
+        <div class="quick-customer-grid">
+          <el-form-item label="手机号（选填）" prop="phone">
+            <el-input v-model="quickCustomerForm.phone" maxlength="30" placeholder="用于下次快速查找" />
+          </el-form-item>
+          <el-form-item label="乡镇（选填）" prop="town">
+            <el-input v-model="quickCustomerForm.town" maxlength="50" placeholder="例如：邢口镇" />
+          </el-form-item>
+          <el-form-item label="村（选填）" prop="village">
+            <el-input v-model="quickCustomerForm.village" maxlength="50" placeholder="例如：王庄村" />
+          </el-form-item>
+        </div>
+        <p class="quick-customer-hint">只填姓名也能先开单；手机号或乡镇/村填得越全，下次越容易找到，也能避免重名。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="quickCustomerVisible = false">取消</el-button>
+        <el-button type="primary" :loading="quickCustomerSaving" @click="saveQuickCustomer">保存并选中</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -174,7 +201,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { InfoFilled, Plus, Refresh, Sell } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getPartOptions } from '@/api/parts'
-import { getCustomers } from '@/api/customers'
+import { createCustomer, getCustomers } from '@/api/customers'
 import { createSaleOutbound } from '@/api/sales'
 import { getErrorMessage } from '@/utils/request'
 import { newIdempotencyKey } from '@/utils/idempotency'
@@ -201,6 +228,14 @@ const form = reactive({
 
 const rules = {
   customer_id: [{ required: true, message: '请选择销售客户', trigger: 'change' }],
+}
+
+const quickCustomerVisible = ref(false)
+const quickCustomerSaving = ref(false)
+const quickCustomerFormRef = ref(null)
+const quickCustomerForm = reactive({ name: '', phone: '', town: '', village: '' })
+const quickCustomerRules = {
+  name: [{ required: true, message: '请填写客户姓名', trigger: 'blur' }],
 }
 
 function createItem() {
@@ -294,6 +329,82 @@ async function loadOptions() {
     }
   }
   optionsLoading.value = false
+}
+
+async function refreshCustomers() {
+  customers.value = await getCustomers()
+}
+
+function resetQuickCustomer() {
+  quickCustomerForm.name = ''
+  quickCustomerForm.phone = ''
+  quickCustomerForm.town = ''
+  quickCustomerForm.village = ''
+  quickCustomerFormRef.value?.clearValidate()
+}
+
+function openQuickCustomer() {
+  resetQuickCustomer()
+  quickCustomerVisible.value = true
+}
+
+function findExistingCustomer() {
+  const name = quickCustomerForm.name.trim()
+  const phone = quickCustomerForm.phone.trim()
+  const town = quickCustomerForm.town.trim()
+  const village = quickCustomerForm.village.trim()
+  if (phone) {
+    const byPhone = customers.value.find((item) => String(item.phone || '').trim() === phone)
+    if (byPhone) return byPhone
+  }
+  return customers.value.find(
+    (item) =>
+      String(item.name || '').trim() === name &&
+      String(item.town || '').trim() === town &&
+      String(item.village || '').trim() === village,
+  )
+}
+
+async function saveQuickCustomer() {
+  if (!quickCustomerFormRef.value || quickCustomerSaving.value) return
+  try {
+    await quickCustomerFormRef.value.validate()
+  } catch {
+    return
+  }
+
+  quickCustomerSaving.value = true
+  try {
+    const created = await createCustomer(
+      {
+        name: quickCustomerForm.name.trim(),
+        phone: quickCustomerForm.phone.trim() || null,
+        town: quickCustomerForm.town.trim() || null,
+        village: quickCustomerForm.village.trim() || null,
+      },
+      { skipErrorMessage: true },
+    )
+    await refreshCustomers()
+    form.customer_id = created.id
+    quickCustomerVisible.value = false
+    formRef.value?.clearValidate('customer_id')
+    ElMessage.success(`已新建客户「${created.name}」，已自动选中`)
+  } catch (error) {
+    if (error.response?.status === 409 || error.code === 409) {
+      await refreshCustomers()
+      const existing = findExistingCustomer()
+      if (existing) {
+        form.customer_id = existing.id
+        quickCustomerVisible.value = false
+        formRef.value?.clearValidate('customer_id')
+        ElMessage.success(`客户已存在，已自动选中「${existing.name}」`)
+        return
+      }
+    }
+    ElMessage.error(getErrorMessage(error, '新建客户失败，请稍后重试'))
+  } finally {
+    quickCustomerSaving.value = false
+  }
 }
 
 async function refreshParts() {
@@ -1087,6 +1198,34 @@ onMounted(loadOptions)
   font-size: 14px;
 }
 
+.customer-picker {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+
+.customer-picker .el-select {
+  flex: 1;
+}
+
+.quick-customer-button {
+  flex: none;
+}
+
+.quick-customer-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 0 12px;
+}
+
+.quick-customer-hint {
+  margin: -4px 0 0;
+  color: var(--erp-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
 .line-price-text {
   display: block;
   padding: 8px 0;
@@ -1120,6 +1259,12 @@ onMounted(loadOptions)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .quick-customer-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 1050px) {

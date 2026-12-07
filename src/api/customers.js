@@ -20,8 +20,8 @@ export function getCustomerDetail(customerId) {
   return request.get(`/customers/${customerId}`)
 }
 
-export function createCustomer(payload) {
-  return request.post('/customers', payload)
+export function createCustomer(payload, config = {}) {
+  return request.post('/customers', payload, config)
 }
 
 export function updateCustomer(customerId, payload) {
