@@ -24,6 +24,10 @@ export function createCustomer(payload, config = {}) {
   return request.post('/customers', payload, config)
 }
 
+export function createQuickCustomer(payload, config = {}) {
+  return request.post('/customers/quick', payload, config)
+}
+
 export function updateCustomer(customerId, payload) {
   return request.patch(`/customers/${customerId}`, payload)
 }

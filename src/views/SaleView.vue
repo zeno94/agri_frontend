@@ -169,7 +169,7 @@
       </aside>
     </div>
 
-    <el-dialog v-model="quickCustomerVisible" width="520px" title="快速新建客户" :close-on-click-modal="false">
+    <el-dialog v-model="quickCustomerVisible" width="min(520px, 92vw)" title="快速新建客户" :close-on-click-modal="false">
       <el-form ref="quickCustomerFormRef" :model="quickCustomerForm" :rules="quickCustomerRules" label-position="top">
         <el-form-item label="客户姓名" prop="name">
           <el-input v-model="quickCustomerForm.name" maxlength="100" placeholder="例如：王建军" @keyup.enter="saveQuickCustomer" />
@@ -201,7 +201,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { InfoFilled, Plus, Refresh, Sell } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getPartOptions } from '@/api/parts'
-import { createCustomer, getCustomers } from '@/api/customers'
+import { createQuickCustomer, getCustomers } from '@/api/customers'
 import { createSaleOutbound } from '@/api/sales'
 import { getErrorMessage } from '@/utils/request'
 import { newIdempotencyKey } from '@/utils/idempotency'
@@ -375,7 +375,7 @@ async function saveQuickCustomer() {
 
   quickCustomerSaving.value = true
   try {
-    const created = await createCustomer(
+    const created = await createQuickCustomer(
       {
         name: quickCustomerForm.name.trim(),
         phone: quickCustomerForm.phone.trim() || null,
